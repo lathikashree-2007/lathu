@@ -1,215 +1,266 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Link } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AdminProvider, useAdmin } from '../Context/AdminContext';
+
+// Page Framework Layout Components
 import Homepage from '../Pages/Homepage';
 import Category from '../Pages/Category';
+import ProductDetail from '../Pages/ProductDetail';
 import Login from '../Pages/Login';
 import Orders from '../Pages/Orders';
+import Profile from '../Pages/Profile';
+import Cart from '../Pages/Cart';
+import Signup from '../Pages/Signup';
+import ForgotPassword from '../Pages/ForgotPassword';
+import ResetPassword from '../Pages/ResetPassword';
+import AboutUs from '../Pages/AboutUs';
+import ContactUs from '../Pages/ContactUs';
+import FAQ from '../Pages/FAQ';
+import PrivacyPolicy from '../Pages/PrivacyPolicy';
+import TermsConditions from '../Pages/TermsConditions';
+
+// Administrative Infrastructure Views
+import AdminLogin from '../Pages/AdminLogin';
+import AdminDashboard from '../Pages/AdminDashboard';
+import AdminProductManager from '../Pages/AdminProductManager';
+
+// Shared Layout Components
 import Navbar from '../Components/Navbar';
 import Footer from '../Components/Footer';
 
+// Security Route guard to isolate dashboard from regular client sessions
+function AdminRouteGuard({ currentUser, children }) {
+  const { isAdminAuthenticated } = useAdmin();
+  
+  // ✅ ENHANCED BYPASS DETECTOR: Passes if AdminContext is true OR if bypass user has 'admin' role property
+  const isAuthorized = isAdminAuthenticated || (currentUser && currentUser.role === 'admin');
+  
+  return isAuthorized ? children : <Navigate to="/login" replace />;
+}
+
 function Application() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [products, setProducts] = useState([]);
+  const [wishlist, setWishlist] = useState([]);
   const [cart, setCart] = useState([]);
-  const [ordersList, setOrdersList] = useState([]); 
-  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [orders, setOrders] = useState([]); // Global Orders State Array
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  // Form Fields State Parameters
-  const [address, setAddress] = useState('');
-  const [phone, setPhone] = useState('');
-  const [paymentType, setPaymentType] = useState('Cash on Delivery (COD)'); // NEW: Payment state
-  const [orderPlaced, setOrderPlaced] = useState(false);
-
+  // Fetch Database Products
   useEffect(() => {
-    const loggedInStatus = localStorage.getItem('isLoggedIn') === 'true';
-    setIsAuthenticated(loggedInStatus);
+    fetch('http://localhost:5000/api/products')
+      .then((res) => {
+        if (!res.ok) throw new Error("Failed to pipeline live database stream");
+        return res.json();
+      })
+      .then((data) => {
+        setProducts(data);
+        loading && setLoading(false);
+      })
+      .catch((err) => {
+        console.error("Error reading database server repository:", err);
+        setLoading(false);
+      });
   }, []);
 
-  const handleLoginSuccess = () => {
-    localStorage.setItem('isLoggedIn', 'true');
-    setIsAuthenticated(true);
+  // BACKEND CRUD STATE EMULATOR BRIDGE CHANNELS
+  const handleAddProduct = (newProduct) => {
+    const formatProduct = { ...newProduct, id: 'FH_SKU_' + Date.now() };
+    setProducts((prev) => [formatProduct, ...prev]);
+  };
+
+  const handleDeleteProduct = (productId) => {
+    setProducts((prev) => prev.filter((p) => (p.id !== productId && p._id !== productId)));
+  };
+
+  const handleUpdateStatus = (orderId, newStatus) => {
+    setOrders((prevOrders) =>
+      prevOrders.map((order) =>
+        order.orderId === orderId ? { ...order, status: newStatus } : order
+      )
+    );
+  };
+
+  const toggleWishlist = (product) => {
+    setWishlist((prev) => 
+      prev.some((item) => item._id === product._id)
+        ? prev.filter((item) => item._id !== product._id)
+        : [...prev, product]
+    );
+  };
+
+  const addToCart = (product, selectedSize = 'M') => {
+    setCart((prevCart) => {
+      const existingIndex = prevCart.findIndex((item) => item._id === product._id && item.size === selectedSize);
+      if (existingIndex > -1) {
+        const updatedCart = [...prevCart];
+        updatedCart[existingIndex].quantity += 1;
+        return updatedCart;
+      }
+      return [...prevCart, { ...product, quantity: 1, size: selectedSize }];
+    });
+    alert(`🛍️ Added ${product.name} to your Shopping Bag!`);
+  };
+  // ➕ Increment item quantity in cart
+  const incrementQuantity = (productId, selectedSize) => {
+    setCart(prevCart =>
+      prevCart.map(item =>
+        item.id === productId && item.size === selectedSize
+          ? { ...item, quantity: item.quantity + 1 }
+          : item
+      )
+    );
+  };
+
+  // ➖ Decrement item quantity in cart (removes if it hits 0)
+  const decrementQuantity = (productId, selectedSize) => {
+    setCart(prevCart =>
+      prevCart.map(item =>
+        item.id === productId && item.size === selectedSize
+          ? { ...item, quantity: item.quantity - 1 }
+          : item
+      ).filter(item => item.quantity > 0) // Automatically clears out item if count drops below 1
+    );
+  };
+
+  const placeOrder = () => {
+    if (cart.length === 0) return alert("Your bag is empty!");
+    if (!currentUser || !currentUser.email) {
+      return alert("Please log in to your profile to complete checkout!");
+    }
+    
+    const newOrder = {
+      orderId: 'FH' + Math.floor(100000 + Math.random() * 900000),
+      userEmail: currentUser.email, // Secure identity stamp
+      date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+      items: [...cart],
+      grandTotal: cart.reduce((total, item) => total + item.price * item.quantity, 0),
+      status: 'Processing',
+      deliveryEstimate: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    };
+
+    // Calculate the complete updated collection for THIS specific profile
+    const updatedOrders = [newOrder, ...orders];
+    
+    // Update local Component state instantly for UI continuity
+    setOrders(updatedOrders);
+    
+    // Permanent isolated save: Key is locked uniquely to this account's email string
+    localStorage.setItem(`orders_${currentUser.email}`, JSON.stringify(updatedOrders));
+    
+    setCart([]); // Clean out shoppers checkout bag
+    alert(`🎉 Order placed successfully under profile ${currentUser.email}! Reference ID: ${newOrder.orderId}`);
+  };
+  const handleLoginSuccess = (userData) => {
+    setCurrentUser(userData);
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('isLoggedIn');
-    setIsAuthenticated(false);
-    setCart([]);
-    setOrdersList([]);
+    setCurrentUser(null);
   };
 
-  const addToCart = (product) => {
-    setCart((prevCart) => {
-      const existingItem = prevCart.find(item => item.id === product.id);
-      if (existingItem) {
-        return prevCart.map(item => 
-          item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prevCart, { ...product, quantity: 1 }];
-    });
-    alert(`${product.name} added to cart!`);
-  };
-
-  const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-
-  const handlePlaceOrder = (e) => {
-    e.preventDefault();
-    if (cart.length === 0) return alert("Your cart is empty!");
-
-    const newOrderObj = {
-      orderId: Math.floor(100000 + Math.random() * 900000), 
-      date: new Date().toLocaleString('en-IN'),
-      items: [...cart],
-      grandTotal: totalAmount,
-      shippingAddress: address,
-      contactPhone: phone,
-      paymentMethod: paymentType // NEW: Storing selected payment method
-    };
-
-    setOrdersList([newOrderObj, ...ordersList]);
-    setOrderPlaced(true);
-    setCart([]);
-    setAddress('');
-    setPhone('');
-    setPaymentType('Cash on Delivery (COD)'); // Reset to default
-  };
+  if (loading) {
+    return <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', fontWeight: 'bold' }}>Loading Storefront...</div>;
+  }
 
   return (
-    <Router>
-      <nav style={{ display: 'flex', justifyContent: 'space-between', padding: '20px 6%', background: '#111', color: '#fff', alignItems: 'center' }}>
-        <Link to="/" style={{ fontSize: '1.5rem', fontWeight: '700', color: '#fff', textDecoration: 'none' }}>FASHIONHUB</Link>
-        <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-          <Link to="/" style={{ color: '#fff' }}>Home</Link>
-          {isAuthenticated && (
-            <>
-              <Link to="/category/men" style={{ color: '#fff' }}>Men</Link>
-              <Link to="/category/women" style={{ color: '#fff' }}>Women</Link>
-              <Link to="/category/kids" style={{ color: '#fff' }}>Kids</Link>
-              <Link to="/category/accessories" style={{ color: '#fff' }}>Accessories</Link>
-              
-              <Link to="/orders" style={{ color: '#d4af37', fontWeight: '600' }}>My Orders ({ordersList.length})</Link>
-              
-              <button 
-                onClick={() => { setIsCartOpen(!isCartOpen); setOrderPlaced(false); }} 
-                style={{ background: '#d4af37', color: '#111', border: 'none', padding: '8px 15px', borderRadius: '4px', fontWeight: '600', cursor: 'pointer' }}
-              >
-                🛒 Cart ({cart.reduce((a, b) => a + b.quantity, 0)})
-              </button>
-              <button onClick={handleLogout} style={{ background: 'transparent', color: '#ff4d4d', border: '1px solid #ff4d4d', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer' }}>Logout</button>
-            </>
-          )}
-          {!isAuthenticated && <Link to="/login" style={{ color: '#fff', background: '#333', padding: '8px 16px', borderRadius: '4px' }}>Login</Link>}
-        </div>
-      </nav>
-
-      <div style={{ minHeight: '80vh', position: 'relative' }}>
+    <AdminProvider>
+      <Router>
         <Routes>
-          <Route path="/" element={<Homepage />} />
-          <Route 
-            path="/login" 
-            element={isAuthenticated ? <Navigate to="/" /> : <Login onLoginSuccess={handleLoginSuccess} />} 
-          />
-          <Route 
-            path="/category/:type" 
-            element={isAuthenticated ? <Category addToCart={addToCart} /> : <Navigate to="/login" replace />} 
-          />
-          <Route 
-            path="/orders" 
-            element={isAuthenticated ? <Orders ordersList={ordersList} /> : <Navigate to="/login" replace />} 
-          />
-          <Route path="*" element={<Homepage />} />
-        </Routes>
+          
+          {/* 🛡️ ISOLATED ADMINISTRATIVE ROUTING TRACK */}
+          <Route path="/admin/login" element={<AdminLogin />} />
+          
+          <Route path="/admin/dashboard" element={
+            <AdminRouteGuard currentUser={currentUser}>
+              <AdminDashboard 
+                products={products} 
+                orders={orders} 
+                onUpdateStatus={handleUpdateStatus} 
+              />
+            </AdminRouteGuard>
+          } />
 
-        {/* --- CART OVERLAY SIDEBAR --- */}
-        {isCartOpen && (
-          <div style={{ position: 'fixed', top: 0, right: 0, width: '420px', height: '100vh', background: '#fff', boxShadow: '-5px 0 25px rgba(0,0,0,0.15)', zIndex: 1000, padding: '30px', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px', borderBottom: '1px solid #eee', paddingBottom: '15px' }}>
-              <h3 style={{ fontSize: '1.4rem', fontWeight: '700', color: '#111' }}>Your Order Checkout</h3>
-              <button onClick={() => { setIsCartOpen(false); setOrderPlaced(false); }} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer' }}>✕</button>
-            </div>
+          <Route path="/admin/add-product" element={
+            <AdminRouteGuard currentUser={currentUser}>
+              <AdminProductManager 
+                products={products} 
+                onAddProduct={handleAddProduct} 
+                onDeleteProduct={handleDeleteProduct} 
+              />
+            </AdminRouteGuard>
+          } />
 
-            {orderPlaced ? (
-              <div style={{ textAlign: 'center', padding: '40px 10px', color: '#2b2b2b' }}>
-                <div style={{ fontSize: '3rem', marginBottom: '15px' }}>🎉</div>
-                <h4 style={{ fontSize: '1.3rem', fontWeight: '600', color: '#27ae60', marginBottom: '10px' }}>Order Confirmed!</h4>
-                <p style={{ fontSize: '0.95rem', color: '#666', marginBottom: '20px' }}>Your collection items have been saved successfully.</p>
-                <Link to="/orders" onClick={() => setIsCartOpen(false)} style={{ display: 'inline-block', background: '#111', color: '#fff', padding: '10px 20px', borderRadius: '4px', fontWeight: '600' }}>
-                  Go to My Orders
-                </Link>
-              </div>
-            ) : (
-              <>
-                <div style={{ marginBottom: '25px' }}>
-                  {cart.length === 0 ? (
-                    <p style={{ color: '#777', textAlign: 'center', padding: '20px' }}>Your shopping cart is currently empty.</p>
+          {/* 🛍️ RETAIL CLIENT WORKSPACE (Includes Nav and Footer options dynamically) */}
+          <Route path="*" element={
+            <>
+              {/* ✅ Navbar now receives the core context user state to balance visibility maps */}
+              <Navbar 
+                user={currentUser} 
+                onLogout={handleLogout} 
+                wishlistCount={wishlist.length} 
+                cartCount={cart.reduce((sum, i) => sum + i.quantity, 0)} 
+              />
+              <Routes>
+                <Route path="/" element={<Homepage products={products} toggleWishlist={toggleWishlist} wishlist={wishlist} />} />
+                <Route path="/category/:type" element={<Category products={products} toggleWishlist={toggleWishlist} wishlist={wishlist} />} />
+                <Route path="/product/:id" element={<ProductDetail products={products} addToCart={addToCart} toggleWishlist={toggleWishlist} wishlist={wishlist} />} />
+                <Route 
+  path="/cart" 
+  element={
+    <Cart 
+      cart={cart} 
+      setCart={setCart} 
+      placeOrder={placeOrder} 
+      incrementQuantity={incrementQuantity} 
+      decrementQuantity={decrementQuantity} 
+    />
+  } 
+/>
+                
+                {/* Redirect directly to dashboard or profile if user is already logged in */}
+                <Route path="/login" element={
+                  currentUser ? (
+                    currentUser.role === 'admin' ? <Navigate to="/admin/dashboard" /> : <Navigate to="/profile" />
                   ) : (
-                    cart.map(item => (
-                      <div key={item.id} style={{ display: 'flex', gap: '15px', alignItems: 'center', marginBottom: '15px', paddingBottom: '15px', borderBottom: '1px dashed #eee' }}>
-                        <img src={item.img} alt={item.name} style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '4px' }} />
-                        <div style={{ flex: 1 }}>
-                          <h5 style={{ fontWeight: '600', fontSize: '0.95rem' }}>{item.name}</h5>
-                          <p style={{ color: '#666', fontSize: '0.85rem' }}>Qty: {item.quantity} × ₹{item.price.toLocaleString('en-IN')}</p>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
+                    <Login onLoginSuccess={handleLoginSuccess} />
+                  )
+                } />
+                
+                <Route path="/signup" element={<Signup />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
+                
+                <Route path="/orders" element={currentUser ? <Orders orders={orders} user={currentUser} /> : <Navigate to="/login" />} />
+                <Route path="/profile" element={
+                  currentUser ? (
+                    <Profile 
+                      user={currentUser} 
+                      onLogout={handleLogout} 
+                      wishlist={wishlist} 
+                      toggleWishlist={toggleWishlist} 
+                      addToCart={addToCart} 
+                      orders={orders} 
+                    />
+                  ) : (
+                    <Navigate to="/login" />
+                  )
+                } />
+                
+                <Route path="/about" element={<AboutUs />} />
+                <Route path="/contact" element={<ContactUs />} />
+                <Route path="/faq" element={<FAQ />} />
+                <Route path="/privacy" element={<PrivacyPolicy />} />
+                <Route path="/terms" element={<TermsConditions />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+              <Footer />
+            </>
+          } />
 
-                {cart.length > 0 && (
-                  <div style={{ borderTop: '2px solid #111', paddingTop: '15px', marginBottom: '30px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '700', fontSize: '1.2rem', marginBottom: '25px' }}>
-                      <span>Total Amount:</span>
-                      <span>₹{totalAmount.toLocaleString('en-IN')}</span>
-                    </div>
-
-                    <form onSubmit={handlePlaceOrder} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                      <h4 style={{ fontSize: '1rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery & Payment Details</h4>
-                      
-                      <input 
-                        type="text" 
-                        placeholder="Full Delivery Address" 
-                        value={address} 
-                        onChange={(e) => setAddress(e.target.value)} 
-                        style={{ padding: '12px', border: '1px solid #ccc', borderRadius: '6px', width: '100%' }} 
-                        required 
-                      />
-                      
-                      <input 
-                        type="tel" 
-                        placeholder="10-Digit Mobile Number" 
-                        value={phone} 
-                        onChange={(e) => setPhone(e.target.value)} 
-                        style={{ padding: '12px', border: '1px solid #ccc', borderRadius: '6px', width: '100%' }} 
-                        required 
-                      />
-
-                      {/* NEW: Payment Type Selection Dropdown */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                        <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#555' }}>Select Payment Method:</label>
-                        <select 
-                          value={paymentType} 
-                          onChange={(e) => setPaymentType(e.target.value)}
-                          style={{ padding: '12px', border: '1px solid #ccc', borderRadius: '6px', background: '#fff', fontSize: '0.95rem', cursor: 'pointer' }}
-                        >
-                          <option value="Cash on Delivery (COD)">Cash on Delivery (COD)</option>
-                          <option value="UPI (Google Pay / PhonePe)">UPI (Google Pay / PhonePe)</option>
-                          <option value="Credit / Debit Card">Credit / Debit Card</option>
-                          <option value="Net Banking">Net Banking</option>
-                        </select>
-                      </div>
-
-                      <button type="submit" style={{ width: '100%', padding: '14px', background: '#d4af37', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: '700', fontSize: '1rem', cursor: 'pointer', marginTop: '10px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                        Confirm & Place Order
-                      </button>
-                    </form>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      <Footer />
-    </Router>
+        </Routes>
+      </Router>
+    </AdminProvider>
   );
 }
 
