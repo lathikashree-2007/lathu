@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model College {
+  id                 Int            @id @default(autoincrement())
+  name               String
+  location           String
+  fees               Int
+  rating             Float
+  overview           String
+  averagePlacement   Int
+  highestPlacement   Int
+  createdAt          DateTime       @default(now())
+  courses            Course[]
+  reviews            Review[]
+  savedBy            SavedCollege[]
+}
+
+model Course {
+  id        Int      @id @default(autoincrement())
+  name      String
+  collegeId Int
+  college   College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  userName  String
+  rating    Int
+  comment   String
+  collegeId Int
+  college   College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id           Int            @id @default(autoincrement())
+  name         String
+  email        String         @unique
+  passwordHash String
+  createdAt    DateTime       @default(now())
+  savedColleges SavedCollege[]
+}
+
+model SavedCollege {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  collegeId Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college   College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, collegeId])
+}
+model Discussion {
+  id        Int      @id @default(autoincrement())
+  question  String
+  userName  String
+  createdAt DateTime @default(now())
+}
